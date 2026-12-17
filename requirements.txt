@@ -1,0 +1,13 @@
+# Kaggle GPU images already ship torch/transformers/datasets/accelerate.
+# Do NOT reinstall torch on Kaggle (wrong CUDA wheels waste your quota/time);
+# requirements-kaggle.txt below is the Kaggle-safe subset.
+# Local / Colab: pip install -r requirements.txt
+torch>=2.2
+transformers>=4.44
+datasets>=2.21
+pyarrow>=14         # qwen4_traces shard reading (also a datasets dependency)
+accelerate>=0.33
+peft>=0.12          # only needed for sft.lora=true
+bitsandbytes>=0.43  # only needed for 4-bit teacher (mode=reward); Linux/CUDA only
+PyYAML>=6
+tqdm>=4.66

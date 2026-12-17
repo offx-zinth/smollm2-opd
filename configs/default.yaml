@@ -1,0 +1,100 @@
+# SmolLM2-360M-Instruct: SFT on frontier traces -> OPD -> RFT
+# All paths are relative to repo root unless /kaggle/... exists (auto-detected).
+
+model:
+  base: HuggingFaceTB/SmolLM2-360M-Instruct
+  # Optional: point at your Stage-1 SFT checkpoint for Stage 2.
+  student_init: null            # e.g. /kaggle/working/stage1_sft
+  max_len: 2048                 # SmolLM2 ctx is 8192; 2048 keeps T4 activation memory sane
+  attn_implementation: sdpa     # sdpa works on T4/P100/CPU; flash_attention_2 needs Ampere+ and flash-attn
+
+data:
+  # Unified JSONL produced by prepare_data.py (see src/prepare_data.py for sources)
+  train_jsonl: data/train_traces.jsonl
+  prompts_jsonl: data/prompts.jsonl          # prompt + optional verify spec, for OPD/RFT
+  heldout_jsonl: data/heldout.jsonl
+  max_len: 2048
+  # prepare_data.py knobs. Primary source: Qwen4-35B-A3B rollouts v1 (312k traces, 30 parquet
+  # shards / 2.41GB; shards are source-grouped so prepare scans a strided subset and samples
+  # per-domain/per-source stratified). Legacy sources below are retained adapters, off by default.
+  sources:
+    qwen4_traces:
+      revision: v1              # pin v1 - `main` is a different, larger corpus (632k rows)
+      shards_to_scan: 10        # first strided batch across all 30 shards (~10 x 64MB on Kaggle);
+                                # scan continues in stride order until per_domain quotas are
+                                # met by candidates (shards are source-grouped), capped by:
+      max_shards_to_scan: 12
+      finish_stop_only: true    # drop length-truncated rollouts
+      include_raw: false        # raw_completion (prose/code continuations, no chat wrapper) skipped
+      # Quotas are pre-exact-filter targets; final kept counts are printed by prepare.
+      # agent is intentionally small: swe_agent prompts (issue + trajectory prefix) are
+      # mostly >2048 tokens, so few survive the length filter at this model size -
+      # ToolACE below carries the short agentic traces. Verified against real v1 shards:
+      # ~5 short swe_agent candidates per scanned shard vs ~500-4000 for other domains.
+      per_domain: {math: 8000, code: 8000, agent: 500, reasoning: 6000}
+    toolace: 2000               # Team-ACE/ToolACE (agentic tool calls)
+    # Legacy optional sources (uncomment to re-enable; also the only ones whose rows carry
+    # trusted verify specs - gold answers/unit tests - for RFT):
+    # open_thoughts3: 12000     # open-thoughts/OpenThoughts3-1.2M
+    # numina_math: 6000         # AI-MO/NuminaMath-CoT
+    # open_code_instruct: 6000  # nvidia/OpenCodeInstruct (execution-filtered rows only)
+  seed: 17
+
+sft:
+  output_dir: outputs/stage1_sft
+  epochs: 2
+  lr: 1e-5                      # full fine-tune of a 360M model
+  warmup_ratio: 0.03
+  weight_decay: 0.0
+  precision: fp16               # fp16 autocast + GradScaler on T4 (fast Turing tensor cores);
+                                # fp32 master weights kept for optimizer stability
+  per_device_batch: 32          # cap on sequences per micro-batch (token budget usually binds first)
+  max_batch_tokens: 16384       # token-budget batching: count x max_len <= this per micro-batch
+  grad_accum: 1                 # examples/step varies with sequence length by design
+  gradient_checkpointing: false # 360M fits easily without it on 15GB; enable if max_len=4096+
+  lora: false                   # true -> PEFT LoRA (needs `peft`); lr then ~1e-4
+  lora_r: 32
+  lora_alpha: 64
+  save_each_epoch: true
+
+opd:
+  # mode=kl     : per-token reverse-KL vs teacher. REQUIRES same tokenizer/vocab as student.
+  #               Default teacher SmolLM2-1.7B-Instruct (same tokenizer, ~3.4GB fp16 on Kaggle).
+  # mode=reward : cross-tokenizer. Teacher scores student's own completions (mean logprob,
+  #               optionally + verifier reward); group-normalized advantage weighted SFT.
+  #               Use e.g. Qwen/Qwen2.5-Coder-7B-Instruct in 4-bit for code prompts.
+  mode: kl
+  teacher: HuggingFaceTB/SmolLM2-1.7B-Instruct
+  teacher_load_4bit: false
+  output_dir: outputs/stage2_opd
+  steps: 300                    # on-policy steps (each: generate batch, score, update)
+  prompts_per_step: 8
+  samples_per_prompt: 1         # >1 only meaningful for mode=reward (group baseline)
+  max_new_tokens: 512
+  temperature: 1.0              # student sampling temperature (on-policy distribution)
+  top_p: 0.95
+  lr: 5e-6
+  warmup_ratio: 0.03
+  kl_direction: reverse         # reverse | forward | js
+  kl_temperature: 1.0
+  kl_chunk_tokens: 4096         # positions per lm_head chunk (bounds logits memory)
+  sft_anchor: 0.0               # weight of CE on a reference completion, if prompts carry one (GKD alpha)
+  eval_every: 50
+
+rft:                            # rejection-sampling fine-tuning (verified on-policy traces, no teacher)
+  output_jsonl: data/rft_traces.jsonl
+  samples_per_prompt: 4
+  temperature: 1.0
+  top_p: 0.95
+  max_new_tokens: 512
+  code_timeout_s: 5
+
+eval:
+  output_dir: outputs/eval
+  gsm8k_n: 200                  # openai/gsm8k test subset (needs internet or /kaggle/input/gsm8k)
+  mbpp_n: 100                   # google-research-datasets/mbpp sanitized test subset
+  max_new_tokens: 512
+
+runtime:
+  seed: 17
+  num_workers: 2

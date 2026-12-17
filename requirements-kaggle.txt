@@ -1,0 +1,9 @@
+# Kaggle: pip install -r requirements-kaggle.txt  (torch is preinstalled, do not touch it)
+transformers>=4.44
+datasets>=2.21
+pyarrow>=14
+accelerate>=0.33
+peft>=0.12
+bitsandbytes>=0.43
+PyYAML>=6
+tqdm>=4.66

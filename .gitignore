@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+outputs/
+.venv/
+data/train_traces.jsonl
+data/prompts.jsonl
+data/heldout.jsonl
+data/rft_traces.jsonl
