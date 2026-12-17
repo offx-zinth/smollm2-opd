@@ -244,7 +244,10 @@ def main(config_path: str | None = None, train_jsonl: str | None = None, output_
         model = maybe_lora(model, scfg.get("lora_r", 32), scfg.get("lora_alpha", 64))
     model.config.use_cache = False
     if scfg.get("gradient_checkpointing"):
-        model.gradient_checkpointing_enable()
+        try:
+            model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        except TypeError:
+            model.gradient_checkpointing_enable()
     if is_ddp:
         from torch.nn.parallel import DistributedDataParallel as DDP
         model = DDP(model, device_ids=[local_rank] if device.type == "cuda" else None,

@@ -113,7 +113,9 @@ run: base-model samples are too noisy for useful on-policy signal.
 
 ## Memory sanity (T4/P100, 15–16 GB)
 
-- Student full FT: fp32 weights+grads+AdamW ≈ 6 GB per GPU, batch 8×2048 activations fit beside it.
+- Student full FT: fp32 weights+grads+AdamW ≈ 6 GB per GPU; token-budget batches
+  (≤8192 tokens, gradient checkpointing on) keep activations+49k-vocab logits within
+  the remaining ~8 GB on a 15 GB T4. (16384-token batches OOM'd: fp32 logits alone ≈3.2 GB at 8×2048.)
 - 2×T4: SFT and RFT use both GPUs via `torchrun` DDP / rank-sharded generation
   (length-grouped batches keep padding waste low; the two T4s have no NVLink but a
   360M model's gradient allreduce is cheap). OPD is single-GPU (student generates,

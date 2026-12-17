@@ -48,10 +48,12 @@ sft:
   weight_decay: 0.0
   precision: fp16               # fp16 autocast + GradScaler on T4 (fast Turing tensor cores);
                                 # fp32 master weights kept for optimizer stability
-  per_device_batch: 32          # cap on sequences per micro-batch (token budget usually binds first)
-  max_batch_tokens: 16384       # token-budget batching: count x max_len <= this per micro-batch
+  per_device_batch: 16          # cap on sequences per micro-batch (token budget usually binds first)
+  max_batch_tokens: 8192        # token-budget batching: count x max_len <= this per micro-batch.
+                                # 16384 OOM'd on T4 (vocab-49k fp32 logits alone ~3.2GB at 8x2048)
   grad_accum: 1                 # examples/step varies with sequence length by design
-  gradient_checkpointing: false # 360M fits easily without it on 15GB; enable if max_len=4096+
+  gradient_checkpointing: true  # required at 8192-token batches on 15GB T4 (activations+logits);
+                                # non-reentrant mode, DDP-compatible; ~25% recompute cost
   lora: false                   # true -> PEFT LoRA (needs `peft`); lr then ~1e-4
   lora_r: 32
   lora_alpha: 64
