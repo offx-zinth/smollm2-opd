@@ -38,7 +38,7 @@ import torch
 import torch.nn.functional as F
 
 from src.common import (amp_dtype, load_causal_lm, load_config, load_tokenizer,
-                        pick_device, resolve, save_model_and_tokenizer, set_seed, working_dir)
+                        pick_device, resolve, save_model_and_tokenizer, set_seed, KAGGLE_WORKING)
 from src.data_io import read_jsonl
 from src.model_utils import (completion_logprob_sum, encode_prompt, format_prompt,
                              teacher_completion_mean_logp)
@@ -315,8 +315,8 @@ def main(config_path: str | None = None, mode: str | None = None, steps: int | N
             print(f"[opd] step {step}/{total_steps} {metric} elapsed={time.time()-t0:.0f}s lr={sched.get_last_lr()[0]:.2e}", flush=True)
 
     out = Path(ocfg.get("output_dir", "outputs/stage2_opd"))
-    if not out.is_absolute() and out.parts and out.parts[0] == "outputs" and working_dir() != Path.cwd():
-        out = working_dir() / out.name
+    if not out.is_absolute() and KAGGLE_WORKING.exists():
+        out = KAGGLE_WORKING / out  # preserve full relative path (outputs/stage2_opd)
     save_model_and_tokenizer(student, tok, out)
     print(f"[opd] done -> {out}")
 

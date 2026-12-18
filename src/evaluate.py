@@ -35,8 +35,10 @@ def _load_mbpp(n: int):
     ds = load_dataset("google-research-datasets/mbpp", "sanitized", split="test")
     out = []
     for row in list(ds)[:n]:
-        tests = "\n".join(row["test_list"])
-        out.append((row["text"], tests))
+        tests = "\n".join(row.get("test_list") or [])
+        text = row.get("text") or row.get("prompt") or ""
+        if text and tests:
+            out.append((text, tests))
     return out
 
 

@@ -28,8 +28,8 @@ import torch.distributed as dist
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from src.common import (amp_dtype, load_causal_lm, load_config, load_tokenizer,
-                        maybe_lora, resolve, save_model_and_tokenizer, set_seed, working_dir)
+from src.common import (KAGGLE_WORKING, amp_dtype, load_causal_lm, load_config, load_tokenizer,
+                        maybe_lora, resolve, save_model_and_tokenizer, set_seed)
 from src.data_io import read_jsonl, split_prompt_completion
 from src.model_utils import format_prompt
 
@@ -275,8 +275,8 @@ def main(config_path: str | None = None, train_jsonl: str | None = None, output_
     scaler = torch.amp.GradScaler("cuda", enabled=needs_scaler) if device.type == "cuda" else None
 
     out_root = Path(scfg["output_dir"])
-    if not out_root.is_absolute() and (working_dir() != Path.cwd()):
-        out_root = working_dir() / out_root.name if str(out_root).startswith("outputs") else out_root
+    if not out_root.is_absolute() and KAGGLE_WORKING.exists():
+        out_root = KAGGLE_WORKING / out_root  # preserve full relative path (outputs/stage1_sft)
 
     t0 = time.time()
     raw_model = model.module if is_ddp else model
